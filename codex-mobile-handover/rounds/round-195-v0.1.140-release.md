@@ -1,4 +1,4 @@
-# Round-195：v0.1.140 发版（round-193 + round-194 合并；tag / Release / 线上部署已闭环，npm 待维护者上架）（2026-12-16）
+# Round-195：v0.1.140 发版（round-193 + round-194 合并；tag / Release / 线上部署 / npm 上架 已闭环）（2026-12-16）
 
 > **起因：** 用户口径「**发版**」。上一版 `v0.1.139`（round-192）之后累积两轮代码：round-193（#22 刷新 PUT 风暴根治，`3bfc4319`）与 round-194（适配 codex-cli 0.177.4，`ea6e62e7`）。本次版本号取 **0.1.140**，内容 = `v0.1.139..58f39e3d` 的代码提交。
 
@@ -54,17 +54,18 @@
 | 本机端点 | `GET /` 200、`GET /sw.js` 200（BUILD_ID 一致）、`GET /codex-api/server-requests/pending` 200 ✅ |
 | 进程内存 | RSS ≈ 394.6 MB（重启后 ~1 分钟） |
 
-## 五、npm 上架：待维护者执行
+## 五、npm 上架：维护者已发布，注册表侧核对闭环（2026-12-16T12:40:14.951Z）
 
-- `npm whoami --registry=https://registry.npmjs.org/` ⇒ **E401**（本机 npm 凭据仍不可用，与 round-186 / round-192 同一堵墙；`npm view codex-mobile-re version` = `0.1.139`）。
-- 需维护者执行：`npm publish --registry=https://registry.npmjs.org/`。
-- 注意：`prepublishOnly` 会重跑 `pnpm run build` 重建本地 `dist` / `dist-cli`（版本号已先 bump，故内嵌版本串不会再错位；但 `BUILD_ID` 可能因构建期指纹变化而与线上值 `13df45c698` 不同）。若维护者发布后需与 npm 包产物对齐，可按 round-192 §六 流程用 npm tarball 产物重部署一次。
+- 用户口径「我已经publish，可能有延迟」：20:37–20:39 轮询版本端点均 404；**20:40:18 起 `/codex-mobile-re/0.1.140` 返回 200**；`packument` 的 `dist-tags.latest` 同步为 `0.1.140`，`time['0.1.140']` = `2026-12-16T12:40:14.951Z`（北京 20:40:14），`_npmUser` = `lgao7779`（发布传播约 4 分钟）。本机 npm 凭据仍 `E401`，本轮全部为 registry 只读核对。
+- 元数据：`dist.shasum` = **`bca1ed31e61102164caa22348712aed87948bb66`**；tarball 1,679,856 B 复算 sha1 **逐位一致**、sha512（base64）与 `dist.integrity` **逐位一致**；`fileCount` = **54**、`unpackedSize` = **5,240,145 B**。
+- 内容级：解包与本地（20:34 `prepublishOnly` 重建的产物）逐文件 sha1 对比 —— **53/54 相同**，唯一差异 `package.json` 被 npm 发布期重写（去掉 `packageManager` / `prepublishOnly`，属正常）；包内 `index-BTQE_OYw.js` 内嵌 `0.1.140`×2、`audioAttachmentIds`×6，`dist/sw.js` `BUILD_ID = 13df45c698`，`dist-cli/index.js` 锁串行化修复命中 4 处（20:34 重建产物与 20:12 构建同指纹）。
+- 线上对齐：`readlink -f` 真实目录下 `dist` + `dist-cli` 共 49 个文件 sha1 与 npm 包 **49/49 相同**（唯一差异：线上 `package.json` 是本地版含 `packageManager`，对运行无影响）⇒ **无需重部署**；`systemctl is-active codexapp` = `active`。
 
 ## 六、诚实边界
 
 1. **线上已部署 0.1.140**（§四），线上不再是 0.1.139；round-193 与 round-194 的改动随本次部署生效。
 2. **round-193 的线上闭环复测未在本轮做**：需页面刷新一次后确认服务端 `.codex-global-state.json` 的 `thread-turn-durations` 补齐（约 1377 条），**再次刷新 `PUT /codex-api/thread-turn-durations` 应为 0**（仅新完成轮次各 1 次批量 PUT）。本轮只做了部署级核验（版本串 / 产物 / 端点 / 进程）。
-3. **npm 未上架**（本机 E401）：`latest` 仍为 0.1.139，待维护者 `npm publish`。
+3. **npm 已上架 0.1.140**（维护者 20:40:14 发布，见 §五）；本机 npm 凭据仍 E401，本轮核对为 registry 只读；线上 `package.json` 仍是本地版（含 `packageManager`），未用 npm 重写版替换（无运行影响）。
 4. **pnpm 目录名仍滞后**：符号链接与 `.pnpm` 目录名仍是 `codex-mobile-re@0.1.138`（内容/`package.json` 为 0.1.140）。
 5. **回滚源**：真实目录备份 `/root/backup-codexapp-0.1.139.tar.gz`（服务器上，解包到真实目录可回退 0.1.139），另可用 npm `0.1.139` tarball。
 6. **未做浏览器级端到端复跑**：本轮只做构建/产物/端点/进程级核验。
@@ -77,3 +78,4 @@
 | tag `v0.1.140` | annotated（对象 `a6e26422` → `58f39e3d`），已推送 |
 | `615e10fb` | round-195 轮次文档 + 总入口联动（快照表 / 历轮索引 / 台账 #22 改判 + #24 / 页脚）+ `commit-history` |
 | 本笔（闭环回填） | 总入口「Git 分支 / 最近提交」回填 `615e10fb` 并推送（随本笔推送成功） |
+| 本笔（npm 上架补记） | §五 / §六 更新为已上架事实 + 总入口 npm `latest` 行 + 台账 #24 闭环 + `commit-history` 补记 |

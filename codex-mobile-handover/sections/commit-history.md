@@ -1807,3 +1807,21 @@ round-192 §六 用 npm 包产物重部署对齐。
 再次刷新 PUT 应为 0）；npm 未上架（`latest` 仍 0.1.139）；pnpm 目录名仍滞后（`codex-mobile-re@0.1.138`，内容 0.1.140）；
 回滚源为服务器 `/root/backup-codexapp-0.1.139.tar.gz` 与 npm 0.1.139 tarball；未做浏览器级端到端复跑。
 详见 [round-195](../rounds/round-195-v0.1.140-release.md)。
+
+---
+
+## v0.1.140 npm 上架补记（2026-12-16 20:40）：维护者发布、registry 核对闭环
+
+**触发**：用户口径「我已经publish，可能有延迟」。20:37–20:39 轮询版本端点仍 404；**20:40:18 起
+`/codex-mobile-re/0.1.140` 200**，`dist-tags.latest` = `0.1.140`。
+
+**核对（registry 只读）**：`time['0.1.140']` = `2026-12-16T12:40:14.951Z`（北京 20:40:14），发布者 `lgao7779`；
+shasum **`bca1ed31e61102164caa22348712aed87948bb66`**，tarball 1,679,856 B 复算 sha1 逐位一致、sha512 与
+`dist.integrity` 一致；54 文件 / unpacked **5,240,145 B**；解包与本地产物（20:34 `prepublishOnly` 重建）逐文件 sha1：
+**53/54 相同**（仅 `package.json` 发布期重写，去掉 `packageManager` / `prepublishOnly`）；包内 `index-BTQE_OYw.js`
+内嵌 `0.1.140`×2 / `audioAttachmentIds`×6、`BUILD_ID 13df45c698`、`dist-cli` 锁修复 4 处。线上真实目录
+`dist`+`dist-cli` 49 文件 sha1 与 npm 包 **49/49 相同**（仅线上 `package.json` 为本地版）⇒ **无需重部署**，服务
+`active`。
+
+**文档**：round-195 §五/§六 更新 + 总入口 npm `latest` 行 / 读数时间 / 页脚 + 台账 #24 闭环（A 58 / C 5）+ 台账 #22 不变。
+详见 [round-195](../rounds/round-195-v0.1.140-release.md) §五。
