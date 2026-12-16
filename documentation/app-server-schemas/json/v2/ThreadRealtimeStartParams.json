@@ -32,30 +32,6 @@
       ],
       "type": "string"
     },
-    "RealtimeVoice": {
-      "enum": [
-        "alloy",
-        "arbor",
-        "ash",
-        "ballad",
-        "breeze",
-        "cedar",
-        "coral",
-        "cove",
-        "echo",
-        "ember",
-        "juniper",
-        "maple",
-        "marin",
-        "sage",
-        "shimmer",
-        "sol",
-        "spruce",
-        "vale",
-        "verse"
-      ],
-      "type": "string"
-    },
     "ThreadRealtimeInitialItem": {
       "description": "EXPERIMENTAL - role-bearing text item included when a realtime V3 session starts.",
       "properties": {
@@ -231,7 +207,7 @@
           "$ref": "#/definitions/RealtimeOutputModality"
         }
       ],
-      "description": "Selects text or audio output for the realtime session. Transport and voice stay independent so clients can choose how they connect separately from what the model emits."
+      "description": "Selects text or audio output for the realtime session."
     },
     "prompt": {
       "type": [
@@ -283,14 +259,11 @@
       ],
       "description": "Overrides the configured realtime protocol version for this session only."
     },
-    "voice": {
-      "anyOf": [
-        {
-          "$ref": "#/definitions/RealtimeVoice"
-        },
-        {
-          "type": "null"
-        }
+    "voiceSessionId": {
+      "description": "Client-generated identifier for the product voice session. This is distinct from `realtimeSessionId`.",
+      "type": [
+        "string",
+        "null"
       ]
     }
   },

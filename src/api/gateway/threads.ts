@@ -132,7 +132,7 @@ function normalizeSpeedMode(value: unknown): SpeedMode {
     : 'standard'
 }
 
-function buildTurnIndexByTurnId(payload: ThreadReadResponse, baseTurnIndex = 0): ThreadTurnIndexById {
+function buildTurnIndexByTurnId(payload: Pick<ThreadReadResponse, 'thread'>, baseTurnIndex = 0): ThreadTurnIndexById {
   const turns = Array.isArray(payload.thread.turns) ? payload.thread.turns : []
   const lookup: ThreadTurnIndexById = {}
 
@@ -146,7 +146,7 @@ function buildTurnIndexByTurnId(payload: ThreadReadResponse, baseTurnIndex = 0):
   return lookup
 }
 
-function readThreadTurnStartIndex(payload: ThreadReadResponse): number {
+function readThreadTurnStartIndex(payload: Pick<ThreadReadResponse, 'thread'>): number {
   const record = asRecord(payload)
   const raw = record?.threadTurnStartIndex
   return Math.max(0, Math.floor(typeof raw === 'number' ? raw : 0))

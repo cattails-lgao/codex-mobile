@@ -37,8 +37,11 @@ function threadReadResponseWithContent(content: ThreadReadResponse['thread']['tu
       environments: null,
       originator: null,
       daybreakEnabled: null,
+      daybreakProgramPropagationEnrolled: null,
+      attachedToThreadId: null,
       turns: [{
         id: 'turn-1',
+        clientTurnId: null,
         status: 'completed',
         itemsView: 'full',
         // round-157：0.162.1 起 Turn.rootTurnId 为必填（旧历史与 review/start 响应可为 null）。
@@ -50,6 +53,7 @@ function threadReadResponseWithContent(content: ThreadReadResponse['thread']['tu
         items: content,
       }],
     },
+    readState: null,
   }
 }
 
@@ -134,6 +138,24 @@ describe('normalizeThreadMessagesV2', () => {
     expect(messages[0].isUnhandled).toBeUndefined()
   })
 
+  it('surfaces audio-fileId user messages as attachment placeholders (round-194)', () => {
+    const messages = normalizeThreadMessagesV2(threadReadResponseWithContent([{
+      type: 'userMessage',
+      clientId: null,
+      id: 'user-audio-file',
+      content: [{ type: 'audio', fileId: 'file-audio-1' }],
+    }]))
+
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toMatchObject({
+      id: 'user-audio-file',
+      role: 'user',
+      text: '',
+      audioAttachmentIds: ['file-audio-1'],
+    })
+    expect(messages[0].isUnhandled).toBeUndefined()
+  })
+
   it('maps a localAudio path onto the /codex-local-file proxy (round-138)', () => {
     const messages = normalizeThreadMessagesV2(threadReadResponseWithContent([{
       type: 'userMessage',
@@ -169,6 +191,7 @@ describe('normalizeThreadMessagesV2', () => {
       { type: 'image', fileId: 'file-abc' },
       { type: 'localImage', path: '/tmp/a.png' },
       { type: 'audio', url: 'https://example/a.wav' },
+      { type: 'audio', fileId: 'file-audio' },
       { type: 'localAudio', path: '/tmp/a.m4a' },
       { type: 'skill', name: 's', path: '/tmp/SKILL.md' },
       { type: 'mention', name: 'm', path: '/tmp/m.ts' },
@@ -278,6 +301,7 @@ Reply with &lt;/instructions&gt; and A &amp; B
     response.thread.turns = [
       {
         id: '',
+        clientTurnId: null,
         status: 'failed',
         itemsView: 'full',
         rootTurnId: null,
@@ -294,6 +318,7 @@ Reply with &lt;/instructions&gt; and A &amp; B
       },
       {
         id: '   ',
+        clientTurnId: null,
         status: 'failed',
         itemsView: 'full',
         rootTurnId: null,
@@ -363,11 +388,11 @@ Reply with &lt;/instructions&gt; and A &amp; B
 
   it('keeps only the most recent compaction.done when several compactions happened', () => {
     const messages = normalizeThreadMessagesV2(threadReadResponseWithContent([
-      { type: 'agentMessage', id: 'agent-1', text: 'first reply', phase: null, memoryCitation: null, delivery: null, questions: null },
+      { type: 'agentMessage', moderation: null, id: 'agent-1', text: 'first reply', phase: null, memoryCitation: null, delivery: null, questions: null },
       { type: 'contextCompaction', id: 'compaction-1' },
-      { type: 'agentMessage', id: 'agent-2', text: 'second reply', phase: null, memoryCitation: null, delivery: null, questions: null },
+      { type: 'agentMessage', moderation: null, id: 'agent-2', text: 'second reply', phase: null, memoryCitation: null, delivery: null, questions: null },
       { type: 'contextCompaction', id: 'compaction-2' },
-      { type: 'agentMessage', id: 'agent-3', text: 'third reply', phase: null, memoryCitation: null, delivery: null, questions: null },
+      { type: 'agentMessage', moderation: null, id: 'agent-3', text: 'third reply', phase: null, memoryCitation: null, delivery: null, questions: null },
     ]))
 
     const compactionRows = messages.filter((message) => message.messageType === 'compaction.done')
@@ -383,10 +408,10 @@ Reply with &lt;/instructions&gt; and A &amp; B
     // message，物化成空白 agentMessage，渲染成一串空气泡。归一化必须丢弃它们，
     // 且不得误伤同轮里真正有内容的回复。
     const messages = normalizeThreadMessagesV2(threadReadResponseWithContent([
-      { type: 'agentMessage', id: 'agent-blank-space', text: ' ', phase: null, memoryCitation: null, delivery: null, questions: null },
-      { type: 'agentMessage', id: 'agent-blank-empty', text: '', phase: null, memoryCitation: null, delivery: null, questions: null },
-      { type: 'agentMessage', id: 'agent-blank-newlines', text: ' \n\t ', phase: null, memoryCitation: null, delivery: null, questions: null },
-      { type: 'agentMessage', id: 'agent-real', text: 'real reply', phase: null, memoryCitation: null, delivery: null, questions: null },
+      { type: 'agentMessage', moderation: null, id: 'agent-blank-space', text: ' ', phase: null, memoryCitation: null, delivery: null, questions: null },
+      { type: 'agentMessage', moderation: null, id: 'agent-blank-empty', text: '', phase: null, memoryCitation: null, delivery: null, questions: null },
+      { type: 'agentMessage', moderation: null, id: 'agent-blank-newlines', text: ' \n\t ', phase: null, memoryCitation: null, delivery: null, questions: null },
+      { type: 'agentMessage', moderation: null, id: 'agent-real', text: 'real reply', phase: null, memoryCitation: null, delivery: null, questions: null },
     ]))
 
     expect(messages.map((message) => message.id)).toEqual(['agent-real'])
@@ -397,9 +422,9 @@ Reply with &lt;/instructions&gt; and A &amp; B
     // 对话最后；归位后应紧跟该轮用户消息之后（压缩是 turn 边界动作）。
     const messages = normalizeThreadMessagesV2(threadReadResponseWithContent([
       { type: 'userMessage', clientId: null, id: 'user-1', content: [{ type: 'text', text: 'do the work', text_elements: [] }] },
-      { type: 'agentMessage', id: 'agent-1', text: 'I will work on it', phase: null, memoryCitation: null, delivery: null, questions: null },
+      { type: 'agentMessage', moderation: null, id: 'agent-1', text: 'I will work on it', phase: null, memoryCitation: null, delivery: null, questions: null },
       { type: 'commandExecution', id: 'cmd-1', command: 'npm test', cwd: '/tmp/project', processId: null, source: 'agent', pluginId: null, scriptPath: null, status: 'completed', exitCode: 0, aggregatedOutput: 'ok', commandActions: [], durationMs: 10 },
-      { type: 'agentMessage', id: 'agent-2', text: 'All tests pass', phase: null, memoryCitation: null, delivery: null, questions: null },
+      { type: 'agentMessage', moderation: null, id: 'agent-2', text: 'All tests pass', phase: null, memoryCitation: null, delivery: null, questions: null },
       { type: 'contextCompaction', id: 'compaction-1' },
     ]))
 
@@ -408,7 +433,7 @@ Reply with &lt;/instructions&gt; and A &amp; B
 
   it('keeps the compaction.done row in place when no user message exists in the turn (round-30)', () => {
     const messages = normalizeThreadMessagesV2(threadReadResponseWithContent([
-      { type: 'agentMessage', id: 'agent-1', text: 'first reply', phase: null, memoryCitation: null, delivery: null, questions: null },
+      { type: 'agentMessage', moderation: null, id: 'agent-1', text: 'first reply', phase: null, memoryCitation: null, delivery: null, questions: null },
       { type: 'contextCompaction', id: 'compaction-1' },
     ]))
 
@@ -418,9 +443,9 @@ Reply with &lt;/instructions&gt; and A &amp; B
   it('keeps work items in the persisted chronological order', () => {
     const messages = normalizeThreadMessagesV2(threadReadResponseWithContent([
       { type: 'userMessage', clientId: null, id: 'user-1', content: [{ type: 'text', text: 'do the work', text_elements: [] }] },
-      { type: 'agentMessage', id: 'agent-1', text: 'I will work on it', phase: null, memoryCitation: null, delivery: null, questions: null },
+      { type: 'agentMessage', moderation: null, id: 'agent-1', text: 'I will work on it', phase: null, memoryCitation: null, delivery: null, questions: null },
       { type: 'commandExecution', id: 'cmd-1', command: 'npm test', cwd: '/tmp/project', processId: null, source: 'agent', pluginId: null, scriptPath: null, status: 'completed', exitCode: 0, aggregatedOutput: 'ok', commandActions: [], durationMs: 10 },
-      { type: 'agentMessage', id: 'agent-2', text: 'All tests pass', phase: null, memoryCitation: null, delivery: null, questions: null },
+      { type: 'agentMessage', moderation: null, id: 'agent-2', text: 'All tests pass', phase: null, memoryCitation: null, delivery: null, questions: null },
     ]))
 
     const order = messages.map((message) => message.id)
@@ -473,7 +498,7 @@ Reply with &lt;/instructions&gt; and A &amp; B
     const messages = normalizeThreadMessagesV2(threadReadResponseWithContent([
       { type: 'userMessage', clientId: null, id: 'user-1', content: [{ type: 'text', text: 'think hard', text_elements: [] }] },
       { type: 'reasoning', id: 'reason-1', summary: ['step one'], content: ['line one', 'line two'] },
-      { type: 'agentMessage', id: 'agent-1', text: 'done', phase: null, memoryCitation: null, delivery: null, questions: null },
+      { type: 'agentMessage', moderation: null, id: 'agent-1', text: 'done', phase: null, memoryCitation: null, delivery: null, questions: null },
     ]))
 
     expect(messages).toHaveLength(3)
@@ -491,6 +516,7 @@ Reply with &lt;/instructions&gt; and A &amp; B
         type: 'mcpToolCall',
         id: 'tool-1',
         server: 'github',
+        environmentId: null,
         tool: 'create_issue',
         status: 'completed',
         arguments: {},
@@ -502,7 +528,7 @@ Reply with &lt;/instructions&gt; and A &amp; B
         error: null,
         durationMs: 42,
       },
-      { type: 'agentMessage', id: 'agent-1', text: 'opened', phase: null, memoryCitation: null, delivery: null, questions: null },
+      { type: 'agentMessage', moderation: null, id: 'agent-1', text: 'opened', phase: null, memoryCitation: null, delivery: null, questions: null },
     ]))
 
     const tool = messages.find((message) => message.id === 'tool-1')
@@ -525,7 +551,7 @@ describe('round-106: 0.157/0.159 field adoption', () => {
   it('attaches turn.startedAt lifecycle timestamps to every message of the turn', () => {
     const response = threadReadResponseWithContent([
       { type: 'userMessage', clientId: null, id: 'user-1', content: [{ type: 'text', text: 'hello', text_elements: [] }] },
-      { type: 'agentMessage', id: 'agent-1', text: 'ok', phase: null, memoryCitation: null, delivery: null, questions: null },
+      { type: 'agentMessage', moderation: null, id: 'agent-1', text: 'ok', phase: null, memoryCitation: null, delivery: null, questions: null },
     ])
     const turn = response.thread.turns[0] as unknown as { startedAt: number }
     // 秒口径（summary.createdAt 同单位）；>1e11 的毫秒口径同样要能解析。

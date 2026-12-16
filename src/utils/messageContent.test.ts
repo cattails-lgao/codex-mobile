@@ -35,6 +35,11 @@ describe('shouldOmitEmptyGenericMessage', () => {
     expect(hasMessageBodyContent(rawMessage({ imageAttachmentIds: ['file-abc'] }))).toBe(true)
   })
 
+  it('keeps a generic message that only has unresolved audio attachments (round-194)', () => {
+    expect(shouldOmitEmptyGenericMessage(rawMessage({ audioAttachmentIds: ['file-audio'] }))).toBe(false)
+    expect(hasMessageBodyContent(rawMessage({ audioAttachmentIds: ['file-audio'] }))).toBe(true)
+  })
+
   it('keeps a generic message that only has audio (round-138)', () => {
     expect(shouldOmitEmptyGenericMessage(rawMessage({ audioSources: ['data:audio/wav;base64,A'] }))).toBe(false)
   })

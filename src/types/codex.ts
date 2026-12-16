@@ -254,6 +254,9 @@ export type UiMessage = {
   /** round-137：`{ type:'image', fileId }`（附件引用，无内联 url）的图片 id。UI 渲染成
    *  「不可预览」的可见占位，避免这类图片在历史里静默消失。 */
   imageAttachmentIds?: string[]
+  /** round-194：0.177.4 起 `audio` 变体与 image 对称，可为 `{ fileId }`（附件引用，无内联 url）。
+   *  与 imageAttachmentIds 同口径：收进「不可预览」占位，避免这类语音在历史里静默消失。 */
+  audioAttachmentIds?: string[]
   /** round-138：`{ type:'audio', url }` 与 `{ type:'localAudio', path }` 的可见面。
    *  此前这两类（连同 mention）落进 rawBlocks，而 rawBlocks 在 UI 上没有渲染分支、
    *  空正文又被 shouldOmitEmptyGenericMessage 省略 ⇒ 在历史里静默消失。

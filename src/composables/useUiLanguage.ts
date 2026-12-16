@@ -769,6 +769,7 @@ const zhCN: Record<string, string> = {
   'No file changes to undo.': '没有可撤销的文件变更。',
   'No messages in this thread yet. Type a message below to get started.': '此线程还没有消息。在下方输入消息即可开始。',
   'Image attachment (preview unavailable)': '图片附件（无法预览）',
+  'Audio attachment (preview unavailable)': '音频附件（无法预览）',
   'now': '刚刚',
   'Open this chat before copying': '请先打开此聊天再复制',
   'Pin thread': '固定线程',

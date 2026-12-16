@@ -20,6 +20,11 @@ import type {
 } from '../../types/codex'
 import { normalizePathForComparison, normalizePathForUi, toProjectName } from '../../pathUtils.js'
 
+// round-194：0.177.4 起 ThreadReadResponse 多了一个必填 `readState`，而 thread/resume
+// 的响应结构上不含该字段却被同一批归一化函数复用（只读 `thread`）。参数收窄成只依赖
+// `thread` 的结构类型，避免读响应被当成 read 响应的子类型。
+export type ThreadPayload = { thread: Thread }
+
 function toIso(seconds: number): string {
   return new Date(seconds * 1000).toISOString()
 }
@@ -166,6 +171,7 @@ function parseUserMessageContent(
   skills: Array<{ name: string; path: string }>
   fileAttachments: UiFileAttachment[]
   imageAttachmentIds: string[]
+  audioAttachmentIds: string[]
   audioSources: string[]
   mentions: Array<{ name: string; path: string }>
   rawBlocks: UiMessage[]
@@ -173,12 +179,13 @@ function parseUserMessageContent(
   automationDisplayName: string | null
 } {
   if (!Array.isArray(content)) {
-    return { text: '', images: [], skills: [], fileAttachments: [], imageAttachmentIds: [], audioSources: [], mentions: [], rawBlocks: [], isAutomationRun: false, automationDisplayName: null }
+    return { text: '', images: [], skills: [], fileAttachments: [], imageAttachmentIds: [], audioAttachmentIds: [], audioSources: [], mentions: [], rawBlocks: [], isAutomationRun: false, automationDisplayName: null }
   }
 
   const textChunks: string[] = []
   const images: string[] = []
   const imageAttachmentIds: string[] = []
+  const audioAttachmentIds: string[] = []
   const audioSources: string[] = []
   const mentions: Array<{ name: string; path: string }> = []
   const skills: Array<{ name: string; path: string }> = []
@@ -217,8 +224,14 @@ function parseUserMessageContent(
     //   · audio      → 内联/远程 URL，交给 <audio controls>
     //   · localAudio → 换成本仓既有的 /codex-local-file 代理 URL
     //   · mention    → @name chip（path 只作 title 提示）
-    if (block.type === 'audio' && typeof block.url === 'string' && block.url.trim().length > 0) {
-      audioSources.push(block.url.trim())
+    // round-194：0.177.4 起 audio 变体与 image 对称，可为 `{ fileId }`（附件引用，无内联 url）。
+    // 带 url 的照旧走 <audio>；只有 fileId 的收进 audioAttachmentIds 交由 UI 渲染占位。
+    if (block.type === 'audio') {
+      if ('url' in block && typeof block.url === 'string' && block.url.trim().length > 0) {
+        audioSources.push(block.url.trim())
+      } else if ('fileId' in block && typeof block.fileId === 'string' && block.fileId.trim().length > 0) {
+        audioAttachmentIds.push(block.fileId.trim())
+      }
     }
     if (block.type === 'localAudio' && typeof block.path === 'string' && block.path.trim().length > 0) {
       audioSources.push(toLocalFileUrl(block.path.trim()))
@@ -259,6 +272,7 @@ function parseUserMessageContent(
     skills,
     fileAttachments,
     imageAttachmentIds,
+    audioAttachmentIds,
     audioSources,
     mentions,
     rawBlocks,
@@ -511,6 +525,7 @@ function toUiMessages(item: ThreadItem): UiMessage[] {
       || parsed.fileAttachments.length > 0
       || parsed.skills.length > 0
       || parsed.imageAttachmentIds.length > 0
+      || parsed.audioAttachmentIds.length > 0
       || parsed.audioSources.length > 0
       || parsed.mentions.length > 0
 
@@ -523,6 +538,7 @@ function toUiMessages(item: ThreadItem): UiMessage[] {
         skills: parsed.skills.length > 0 ? parsed.skills : undefined,
         fileAttachments: parsed.fileAttachments.length > 0 ? parsed.fileAttachments : undefined,
         imageAttachmentIds: parsed.imageAttachmentIds.length > 0 ? parsed.imageAttachmentIds : undefined,
+        audioAttachmentIds: parsed.audioAttachmentIds.length > 0 ? parsed.audioAttachmentIds : undefined,
         audioSources: parsed.audioSources.length > 0 ? parsed.audioSources : undefined,
         mentions: parsed.mentions.length > 0 ? parsed.mentions : undefined,
         messageType: item.type,
@@ -846,13 +862,13 @@ function isInjectedUserMessage(
   return indexAmongUserMessages > 0 || isDerivedTurn
 }
 
-export function normalizeThreadMessagesV2(payload: ThreadReadResponse, baseTurnIndex = 0): UiMessage[] {
+export function normalizeThreadMessagesV2(payload: ThreadPayload, baseTurnIndex = 0): UiMessage[] {
   return finalizeNormalizedThreadMessages(normalizeThreadTurnsRaw(payload, baseTurnIndex))
 }
 
 // round-178：把逐轮循环与两条跨轮修正（压缩折叠 / compaction 归位）拆开，供渐进
 // 归一化复用同一套逐轮逻辑（分片调用时 turnIndex 用 baseTurnIndex + 分片偏移对齐）。
-function normalizeThreadTurnsRaw(payload: ThreadReadResponse, baseTurnIndex = 0): UiMessage[] {
+function normalizeThreadTurnsRaw(payload: ThreadPayload, baseTurnIndex = 0): UiMessage[] {
   const turns = Array.isArray(payload.thread.turns) ? payload.thread.turns : []
   const messages: UiMessage[] = []
   for (let turnOffset = 0; turnOffset < turns.length; turnOffset++) {
@@ -982,7 +998,7 @@ function yieldToMainThread(): Promise<void> {
 }
 
 export async function normalizeThreadMessagesV2Progressive(
-  payload: ThreadReadResponse,
+  payload: ThreadPayload,
   baseTurnIndex = 0,
   onPartialMessages?: (messages: UiMessage[]) => void,
 ): Promise<UiMessage[]> {
@@ -994,7 +1010,7 @@ export async function normalizeThreadMessagesV2Progressive(
   let first = true
   for (let to = turns.length; to > 0; to -= THREAD_NORMALIZE_CHUNK_TURNS) {
     const from = Math.max(0, to - THREAD_NORMALIZE_CHUNK_TURNS)
-    const slicePayload: ThreadReadResponse = {
+    const slicePayload: ThreadPayload = {
       ...payload,
       thread: { ...payload.thread, turns: turns.slice(from, to) },
     }
@@ -1055,17 +1071,17 @@ function repositionCompactionAfterUserMessage(messages: UiMessage[]): UiMessage[
   return next
 }
 
-export function readThreadInProgressFromResponse(payload: ThreadReadResponse): boolean {
+export function readThreadInProgressFromResponse(payload: ThreadPayload): boolean {
   if (readThreadInProgress(payload.thread)) return true
   const turns = Array.isArray(payload.thread.turns) ? payload.thread.turns : []
   return isTurnInProgress(turns.at(-1))
 }
 
-export function readExternalSessionFromResponse(payload: ThreadReadResponse): UiExternalSession | null {
+export function readExternalSessionFromResponse(payload: ThreadPayload): UiExternalSession | null {
   return readExternalSessionFromThread(payload.thread)
 }
 
-export function readActiveTurnIdFromResponse(payload: ThreadReadResponse): string {
+export function readActiveTurnIdFromResponse(payload: ThreadPayload): string {
   const turns = Array.isArray(payload.thread.turns) ? payload.thread.turns : []
   for (let index = turns.length - 1; index >= 0; index -= 1) {
     const turn = turns[index]

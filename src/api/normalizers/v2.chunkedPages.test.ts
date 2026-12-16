@@ -10,7 +10,7 @@ import type { ThreadReadResponse, Turn } from '../appServerDtos'
 function buildTurn(index: number): Turn {
   const items: Turn['items'] = [
     { type: 'userMessage', id: `u${index}`, clientId: null, content: [{ type: 'text', text: `question-${index}`, text_elements: [] }] },
-    { type: 'agentMessage', id: `a${index}`, text: `reply-${index}`, phase: null, memoryCitation: null, delivery: null, questions: null },
+    { type: 'agentMessage', moderation: null, id: `a${index}`, text: `reply-${index}`, phase: null, memoryCitation: null, delivery: null, questions: null },
   ]
   // 每 7 轮塞一个 contextCompaction（触发跨轮修正路径）。
   if (index % 7 === 0) {
@@ -18,6 +18,7 @@ function buildTurn(index: number): Turn {
   }
   return {
     id: `turn-${index}`,
+    clientTurnId: null,
     status: 'completed',
     itemsView: 'full',
     rootTurnId: null,
@@ -37,6 +38,7 @@ function buildResponse(turnCount: number, baseTurnIndex = 0): ThreadReadResponse
       extra: null,
       sessionId: 'session-1',
       forkedFromId: null,
+      attachedToThreadId: null,
       parentThreadId: null,
       preview: 'chunked',
       ephemeral: false,
@@ -64,8 +66,10 @@ function buildResponse(turnCount: number, baseTurnIndex = 0): ThreadReadResponse
       environments: null,
       originator: null,
       daybreakEnabled: null,
+      daybreakProgramPropagationEnrolled: null,
       turns,
     },
+    readState: null,
   }
 }
 

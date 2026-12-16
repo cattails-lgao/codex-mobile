@@ -43,6 +43,10 @@ describe('useUiLanguage empty-state copy carries a next step (round-137)', () =>
   it('translates the unresolved image attachment placeholder', () => {
     expect(t('Image attachment (preview unavailable)')).toBe('图片附件（无法预览）')
   })
+
+  it('translates the unresolved audio attachment placeholder (round-194)', () => {
+    expect(t('Audio attachment (preview unavailable)')).toBe('音频附件（无法预览）')
+  })
 })
 
 describe('useUiLanguage agent-note source label (round-140)', () => {

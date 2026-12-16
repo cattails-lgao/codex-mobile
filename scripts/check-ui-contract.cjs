@@ -951,7 +951,7 @@ check(
 // `!==` 长链排掉后 TS 会把联合收窄成 never。
 const typesSrc138 = fs.readFileSync('src/types/codex.ts', 'utf8')
 const mcSrc138 = fs.readFileSync('src/utils/messageContent.ts', 'utf8')
-const handlesAudioBlocks = /block\.type === 'audio' && typeof block\.url === 'string'/.test(v2Src137)
+const handlesAudioBlocks = /if \(block\.type === 'audio'\) \{\s*\n\s*if \('url' in block && typeof block\.url === 'string'/.test(v2Src137)
 const handlesLocalAudioBlocks = /toLocalFileUrl\(block\.path\.trim\(\)\)/.test(v2Src137)
 const handlesMentionBlocks = /block\.type === 'mention'/.test(v2Src137)
 const setBasedFallback = /const HANDLED_USER_INPUT_TYPES = new Set<string>\(\[/.test(v2Src137)
@@ -978,6 +978,30 @@ check(
     `非空消息判定=${notDroppedAsEmptyUserMessage ? 'yes' : 'NO'}`,
     `渲染播放器=${rendersAudioPlayer ? 'yes' : 'NO'}`,
     `渲染提及=${rendersMentionChip ? 'yes' : 'NO'}`,
+  ].join(' / '),
+)
+
+// --------------- round-194：0.177.4 起 audio 变体与 image 对称，可为 `{ fileId }`（无内联 url）
+// 旧代码只认 `url` ⇒ fileId 语音落进 rawBlocks（UI 无渲染）静默消失，与 round-137 的 fileId
+// 图片同因。修法照抄 round-137：收进 audioAttachmentIds 渲染「不可预览」占位 + 计入可见正文。
+const hasAudioAttachmentField = /audioAttachmentIds\?: string\[\]/.test(typesSrc138)
+const collectsAudioFileId = /if \(block\.type === 'audio'\) \{[\s\S]{0,400}?'fileId' in block[\s\S]{0,120}?audioAttachmentIds\.push\(block\.fileId\.trim\(\)\)/.test(v2Src137)
+const audioFileIdCountsAsVisible = /Array\.isArray\(message\.audioAttachmentIds\)/.test(mcSrc138)
+const audioFileIdNotDroppedAsEmpty = /parsed\.audioAttachmentIds\.length > 0/.test(v2Src137)
+const rendersAudioAttachmentPlaceholder = /message\.audioAttachmentIds\.length > 0/.test(convSrc137)
+  && /t\('Audio attachment \(preview unavailable\)'\)/.test(convSrc137)
+const keepsUrlAudioBranch = /'url' in block && typeof block\.url === 'string' && block\.url\.trim\(\)\.length > 0\) \{\s*\n\s*audioSources\.push/.test(v2Src137)
+check(
+  'audio 变体的 fileId 形态不再静默缺失，改为可见占位（round-194）',
+  hasAudioAttachmentField && collectsAudioFileId && audioFileIdCountsAsVisible
+    && audioFileIdNotDroppedAsEmpty && rendersAudioAttachmentPlaceholder && keepsUrlAudioBranch,
+  [
+    `类型字段=${hasAudioAttachmentField ? 'yes' : 'NO'}`,
+    `解析收集=${collectsAudioFileId ? 'yes' : 'NO'}`,
+    `计入可见正文=${audioFileIdCountsAsVisible ? 'yes' : 'NO'}`,
+    `非空消息判定=${audioFileIdNotDroppedAsEmpty ? 'yes' : 'NO'}`,
+    `渲染占位=${rendersAudioAttachmentPlaceholder ? 'yes' : 'NO'}`,
+    `url 分支保留=${keepsUrlAudioBranch ? 'yes' : 'NO'}`,
   ].join(' / '),
 )
 

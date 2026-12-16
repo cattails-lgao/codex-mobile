@@ -86,3 +86,4 @@ Return to the [manual test index](../../tests.md).
 | [Round 172: prepend scroll anchoring keeps the viewport stable](round-172-prepend-scroll-anchoring.md) |
 | [Round 173: per-thread scroll state persists across sessions](round-173-thread-scroll-state-persistence.md) |
 | [Round 193: turn-duration mirror syncs in one batch PUT instead of a refresh-time PUT storm](round-193-turn-duration-sync-no-put-storm.md) |
+| [Round 194: audio-fileId user messages render a visible attachment placeholder](round-194-audio-fileid-placeholder.md) |

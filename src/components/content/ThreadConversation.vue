@@ -348,6 +348,18 @@
                 </span>
               </div>
 
+              <div v-if="message.audioAttachmentIds && message.audioAttachmentIds.length > 0" class="message-file-attachments">
+                <span
+                  v-for="attachmentId in message.audioAttachmentIds"
+                  :key="`${message.id}:${attachmentId}`"
+                  class="message-file-chip message-audio-attachment-chip"
+                  :title="attachmentId"
+                >
+                  <span class="message-file-chip-icon">🎵</span>
+                  <span class="message-file-chip-name">{{ t('Audio attachment (preview unavailable)') }}</span>
+                </span>
+              </div>
+
               <div v-if="message.skills && message.skills.length > 0" class="message-skill-attachments">
                 <a
                   v-for="skill in message.skills"
