@@ -36,7 +36,8 @@ const gatewayMocks = vi.hoisted(() => ({
   // 计算（completedAtMs - startedAtMs），同毫秒完成时走不到落盘分支、测试侥幸通过，
   // 并发跑时必跨毫秒 → 调用到这个未 mock 的导出 → vitest 抛
   // "No persistThreadTurnDuration export is defined on the mock"。补全后与机器负载无关。
-  persistThreadTurnDuration: vi.fn(),
+  // round-193：单条 PUT 改为批量 PUT（persistThreadTurnDurations）。
+  persistThreadTurnDurations: vi.fn(),
   interruptThreadTurn: vi.fn(),
   listHooks: vi.fn(),
   // round-141：回退前的服务端轮次存在性探针（见 rollbackSelectedThread）。

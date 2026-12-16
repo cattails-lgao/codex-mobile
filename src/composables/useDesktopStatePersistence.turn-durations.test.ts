@@ -1,17 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// round-77：轮耗时镜像改为「只发增量」。此前每次保存都会把全部线程的每一轮逐条
-// PUT，启动合并服务端存档后还会把服务端已有数据原样回写（写放大，实测 27 个 PUT、
+// round-77：轮耗时镜像改为「只发增量」。此前每次保存都会把全部线程的每一轮
+// 逐条 PUT，启动合并服务端存档后还会把服务端已有数据原样回写（写放大，实测 27 个 PUT、
 // thread/resume 平均 224ms → 84ms）。这里锁住三条不变量：从服务端种子化后不回写、
 // 只上行变化的那一轮、重复保存不再发。
-const persistCalls: Array<{ threadId: string; turnId: string; durationMs: number }> = []
+// round-193：增量合并为「一次批量 PUT」，不再逐条并发（桥层读改写会互相覆盖）。
+const persistCalls: Array<Record<string, Record<string, number>>> = []
 
 vi.mock('../api/codexGateway', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/codexGateway')>()
   return {
     ...actual,
-    persistThreadTurnDuration: vi.fn(async (threadId: string, turnId: string, durationMs: number) => {
-      persistCalls.push({ threadId, turnId, durationMs })
+    persistThreadTurnDurations: vi.fn(async (entries: Record<string, Record<string, number>>) => {
+      persistCalls.push(entries)
     }),
   }
 })
@@ -28,7 +29,7 @@ function stubWindow(): void {
   }
 }
 
-describe('savePersistedTurnDurationMap incremental mirroring (round-77)', () => {
+describe('savePersistedTurnDurationMap incremental mirroring (round-77 / round-193)', () => {
   beforeEach(() => {
     persistCalls.length = 0
     stubWindow()
@@ -46,10 +47,13 @@ describe('savePersistedTurnDurationMap incremental mirroring (round-77)', () => 
     expect(persistCalls).toHaveLength(0)
   })
 
-  it('PUTs only the newly added/changed turn', () => {
+  it('PUTs only the newly added/changed turns, merged into one batch request', () => {
     seedMirroredTurnDurations({ t1: { turn1: 1000, turn2: 2000 } })
-    savePersistedTurnDurationMap({ t1: { turn1: 1000, turn2: 2000, turn3: 3000 } })
-    expect(persistCalls).toEqual([{ threadId: 't1', turnId: 'turn3', durationMs: 3000 }])
+    savePersistedTurnDurationMap({
+      t1: { turn1: 1000, turn2: 2000, turn3: 3000 },
+      t2: { turn1: 500 },
+    })
+    expect(persistCalls).toEqual([{ t1: { turn3: 3000 }, t2: { turn1: 500 } }])
   })
 
   it('skips unchanged values on repeat saves', () => {

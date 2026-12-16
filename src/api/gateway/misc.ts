@@ -413,12 +413,14 @@ export async function getThreadTurnDurationArchive(): Promise<ThreadTurnDuration
   }
 }
 
-export async function persistThreadTurnDuration(threadId: string, turnId: string, durationMs: number): Promise<void> {
+// round-193：轮耗时镜像改为一次批量提交全部增量（entries = 线程→轮→耗时）。
+// 逐条 PUT 在启动补写时会并发上千条，桥层读改写互相覆盖（丢更新）且永不复原。
+export async function persistThreadTurnDurations(entries: ThreadTurnDurationMap): Promise<void> {
   try {
     await fetch('/codex-api/thread-turn-durations', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ threadId, turnId, durationMs }),
+      body: JSON.stringify({ entries }),
     })
   } catch {
     // Best-effort persist

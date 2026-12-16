@@ -302,8 +302,29 @@ async function writeThreadTurnDurations(next: ThreadTurnDurations): Promise<void
   await writeFile(statePath, JSON.stringify(payload), 'utf8')
 }
 
-async function mergeThreadTurnDuration(threadId: string, turnId: string, durationMs: number): Promise<void> {
-  const store = await readThreadTurnDurations()
+// round-193：轮耗时镜像的丢更新根治。桥层每个 PUT 都是「读整份
+// .codex-global-state.json → 改一条 → 写回」，而前端启动补写会并发发出上千条
+// 单条 PUT：彼此读到旧快照后互相覆盖，服务端存档永远只剩最后落盘的一两条
+// ⇒ 下次刷新本地与存档仍差上千条、又全量重发（线上实测单次刷新 1377 次 PUT）。
+// 两处修：① PUT 支持 `entries` 一次批量合并全部增量；② 轮耗时读改写经进程内
+// promise 链串行化，批量/单条不再互相覆盖。
+let turnDurationsWriteChain: Promise<unknown> = Promise.resolve()
+
+function withTurnDurationsLock<T>(task: () => Promise<T>): Promise<T> {
+  const run = turnDurationsWriteChain.then(task, task)
+  turnDurationsWriteChain = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
+}
+
+function applyTurnDurationToStore(
+  store: ThreadTurnDurations,
+  threadId: string,
+  turnId: string,
+  durationMs: number,
+): void {
   const perTurn = { ...(store[threadId] ?? {}) }
   if (Number.isFinite(durationMs) && durationMs > 0) {
     perTurn[turnId] = Math.round(durationMs)
@@ -322,7 +343,34 @@ async function mergeThreadTurnDuration(threadId: string, turnId: string, duratio
       delete store[threadId]
     }
   }
-  await writeThreadTurnDurations(store)
+}
+
+async function mergeThreadTurnDuration(threadId: string, turnId: string, durationMs: number): Promise<void> {
+  await withTurnDurationsLock(async () => {
+    const store = await readThreadTurnDurations()
+    applyTurnDurationToStore(store, threadId, turnId, durationMs)
+    await writeThreadTurnDurations(store)
+  })
+}
+
+async function mergeThreadTurnDurations(value: unknown): Promise<void> {
+  const batch = normalizeThreadTurnDurations(value)
+  const threadIds = Object.keys(batch)
+  if (threadIds.length === 0) return
+  await withTurnDurationsLock(async () => {
+    const store = await readThreadTurnDurations()
+    for (const threadId of threadIds) {
+      const perTurn = { ...(store[threadId] ?? {}), ...(batch[threadId] ?? {}) }
+      const keys = Object.keys(perTurn)
+      if (keys.length > MAX_TURN_DURATIONS_PER_THREAD) {
+        for (const stale of keys.slice(0, keys.length - MAX_TURN_DURATIONS_PER_THREAD)) {
+          delete perTurn[stale]
+        }
+      }
+      store[threadId] = perTurn
+    }
+    await writeThreadTurnDurations(store)
+  })
 }
 
 async function readFirstLaunchPluginsCardDismissed(): Promise<boolean> {
@@ -520,13 +568,20 @@ export async function handleThreadPreferencesHttpRequest(
   }
 
   if (req.method === 'GET' && url.pathname === '/codex-api/thread-turn-durations') {
-    const durations = await readThreadTurnDurations()
+    const durations = await withTurnDurationsLock(readThreadTurnDurations)
     setJson(res, 200, { data: durations })
     return true
   }
 
   if (req.method === 'PUT' && url.pathname === '/codex-api/thread-turn-durations') {
     const payload = asRecord(await readJsonBody(req))
+    // round-193：批量合并入口（`entries` = 线程→轮→耗时），一次提交全部增量。
+    const entries = asRecord(payload?.entries)
+    if (entries) {
+      await mergeThreadTurnDurations(entries)
+      setJson(res, 200, { ok: true })
+      return true
+    }
     const threadId = typeof payload?.threadId === 'string' ? payload.threadId.trim() : ''
     const turnId = typeof payload?.turnId === 'string' ? payload.turnId.trim() : ''
     if (!threadId || !turnId) {

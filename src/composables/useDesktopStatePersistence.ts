@@ -4,7 +4,7 @@
 // useDesktopStateUtils.ts；本文件只依赖 A 批的纯函数与 codexGateway，不触碰
 // 响应式 ref，避免闭包共享 ref 造成的循环依赖。
 import type { UiMessage, UiThreadTokenUsage, CollaborationModeKind } from '../types/codex'
-import { persistThreadReasoningArchive, persistThreadTurnDuration } from '../api/codexGateway'
+import { persistThreadReasoningArchive, persistThreadTurnDurations } from '../api/codexGateway'
 import { toProjectName } from '../pathUtils.js'
 import {
   createStringKeyedRecord,
@@ -139,14 +139,20 @@ export function savePersistedTurnDurationMap(state: ThreadTurnDurationMap): void
   }
   // round-65：镜像到桥接层，刷新/换浏览器后仍能从同一台服务端恢复轮耗时。
   // round-77：只镜像相对已知快照新增/变化的条目（见上）。
+  // round-193：把这一轮的增量合成一次批量 PUT——逐条并发 PUT 会让桥层读改写
+  // 互相覆盖（服务端存档丢更新 ⇒ 下次刷新仍差上千条、再次全量并发，永不复原）。
+  const pending: ThreadTurnDurationMap = {}
   for (const [threadId, turns] of Object.entries(state)) {
     if (!threadId) continue
     const alreadyMirrored = mirroredTurnDurations[threadId] ?? {}
     for (const [turnId, durationMs] of Object.entries(turns)) {
       if (!turnId || typeof durationMs !== 'number' || durationMs <= 0) continue
       if (alreadyMirrored[turnId] === durationMs) continue
-      void persistThreadTurnDuration(threadId, turnId, durationMs)
+      ;(pending[threadId] ??= {})[turnId] = durationMs
     }
+  }
+  if (Object.keys(pending).length > 0) {
+    void persistThreadTurnDurations(pending)
   }
   seedMirroredTurnDurations(state)
 }
