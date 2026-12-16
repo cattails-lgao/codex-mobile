@@ -82,5 +82,6 @@ Return to the [manual test index](../../tests.md).
 | [Round-106: upstream field adoption (turn timestamps, originator, instant_interrupt)](round-106-upstream-field-adoption.md) |
 | [Round 140: agent-injected user messages render as agent notes](round-140-agent-note-message-row.md) |
 | [Round 190: idle-delivered agent-injected message is a left-aligned agent note](round-190-idle-sendinput-first-message-agent-note.md) |
+| [Round 191: a finished turn stays idle even if a stale thread/read still reports inProgress](round-191-stale-inprogress-after-turn-completed.md) |
 | [Round 172: prepend scroll anchoring keeps the viewport stable](round-172-prepend-scroll-anchoring.md) |
 | [Round 173: per-thread scroll state persists across sessions](round-173-thread-scroll-state-persistence.md) |

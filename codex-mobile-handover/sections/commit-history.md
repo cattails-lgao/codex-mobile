@@ -1628,3 +1628,38 @@ RPC merge 后收敛）；live 流式中间态不拦；线上未部署（仍是 0
 **诚实边界**：只修客户端渲染（服务端物化未动，其他客户端仍显示为用户消息）；旧数据无 `rootTurnId` 时
 保持首条豁免；修复前保存的快照重开瞬间可能先画一次右侧气泡；线上未部署（仍 0.1.137）。
 详见 [round-190](../rounds/round-190-idle-sendinput-derived-turn-agent-note.md)。
+
+---
+
+## round-191（2026-12-16）：`turn/completed` 收口后被陈旧 `thread/read` 快照重新点亮成 Thinking
+
+**问题**：同一线上线程 `01a249d5-cb25-7b92-931c-b58695b640da`，用户报「明明轮次已经结束，但是还是显示
+thinking，比如我发的『裁决完成了吗？』」，并补充「刷新后就正常了，不是 thinking 了」。
+
+**取证**：服务端 `thread/read {includeTurns:false}` → `status: idle`、无 `externalSession`、
+`originator: codex-web-local`；`{includeTurns:true}` 10 轮全 `completed`；`thread/turns/list` 30 轮全 completed
+（排除僵尸 turn / 外部会话路径）。nginx 精确时间线：`15:04:11` `PUT /codex-api/thread-turn-durations` **仅 1 次**
+（`turn/completed` 已被客户端收到并收口，`rememberTurnDuration` 落该轮耗时）→ `15:04:15`/`15:04:22` 两次
+`POST /codex-api/rpc 200 349891`（`thread/read` 全量重拉，由 `turn/completed` 触发的 `pendingThreadMessageRefresh`
+驱动）→ 此后到 `15:11:10` **零请求**（列表对账无机会）→ `15:11:10` `GET /` 刷新后恢复。`journalctl -u codexapp`
+在该时间窗内无日志。
+
+**根因**：`loadMessages` 末尾无条件 `setThreadInProgress(threadId, detail.inProgress)`；服务端那一瞬的
+`thread/read` 仍答 `inProgress=true`，把 `turn/completed` 已 `finishTurnForThread` 的线程重新点亮。
+round-186 的列表对账只在列表刷新时跑（守卫 `inProgressStartedAtById < snapshotStartedAt` 是「快照早于本地
+开始」方向），这里是反向：本地已收口、服务端快照滞后，且无列表请求。
+
+**改动**（`8f8d801f`，2 文件 +220/−1 含测试）：`MessageHistoryLoadingDeps` 注入 `turnSummaryByThreadId`
+（轮摘要只在 `turn/completed` 写入、新轮开始时清空）；新增 `latestSnapshotTurnId(turnIndexByTurnId, messages)`；
+`loadMessages` 加 `staleInProgressAfterCompletedTurn` 守卫——已收口轮次后快照仍 `inProgress=true` 且
+`activeTurnId` 为空或等于该轮、且快照尾轮就是该轮 ⇒ 判陈旧、`inProgress=false`、`activeTurnId=''`；
+新轮开始清空轮摘要 ⇒ 判据失效、不误伤。新增 `useDesktopMessageHistoryLoading.staleInProgress.test.ts` 4 例。
+
+**验证**：4 例单测（陈旧清 false / `activeTurnId === 刚结束轮` 仍清 / 真新轮 `turn-next` 不误伤 / 无收口记录维持
+原语义）；反跑断开守卫 2 例失败后恢复全过；`vue-tsc --noEmit` 0；全量 **1123/1123 / 102 文件**（基线 1119/101）。
+
+**诚实边界**：守卫依赖 `turnSummaryByThreadId` 在内存有值（刷新后不在，但刷新本身以 `thread/read` 的 idle
+为准已恢复）；服务端 `thread/read` 偶发滞后未查（只做客户端兜底）；**独立异常未修**——每次刷新触发千余次
+`PUT /codex-api/thread-turn-durations`（`15:11` 分内 1377 次，当天 `08:47` 689 / `09:33` 725 / `13:17` 1019）
+已入台账 #22；未做浏览器级复跑；线上未部署（仍 0.1.137）。
+详见 [round-191](../rounds/round-191-turn-completed-stale-inprogress-snapshot.md)。
