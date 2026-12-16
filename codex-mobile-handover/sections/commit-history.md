@@ -1770,3 +1770,40 @@ UI 契约 61/61；`check-session-log-memory` 0 整读；`check-md-links` 0；`re
 
 **诚实边界**：编译期类型现在描述 0.177.4 而线上可能仍是 0.162.x（新增必填字段旧服务端不发送，但生产代码零读取，仅经防御式归一化）；0.177.4 新增的 24 个方法和 4 个通知未接入 UI（纯增量，不接不影响既有功能）；`thread/items/list` 在 0.177.4 仍 NOT_IMPLEMENTED；`startRealtimeSession` 的 `voice?` 死参数未清（UI 从未传）；未做浏览器级端到端复跑；线上未部署，随下次发版生效。
 详见 [round-194](../rounds/round-194-codex-cli-0-177-4-adaptation.md)。
+
+---
+
+## round-195（2026-12-16）：v0.1.140 发版（round-193 + round-194 合并；tag / Release / 线上部署已闭环，npm 待维护者）
+
+**触发**：用户口径「发版」。上一版 `v0.1.139` 之后累积两轮代码：`3bfc4319`（round-193 #22 刷新 PUT 风暴根治）与
+`ea6e62e7`（round-194 适配 codex-cli 0.177.4）；取 **0.1.140**，范围 `v0.1.139..58f39e3d`。
+
+**闸门（2026-12-16 20:11–20:12，bump 之后）**：`vue-tsc --noEmit` 0 · 全量单测 **1128 / 1128（103 文件）** ·
+`vite build` 0（`dist/assets/index-BTQE_OYw.js`，内嵌 `0.1.140`×2；`dist/sw.js` `BUILD_ID = 13df45c698`）·
+`tsup` 0（`dist-cli/index.js` 700.82 KB，含 `withTurnDurationsLock` / `persistThreadTurnDurations`×4）·
+UI 契约 **62 / 62** · session-log-memory 61 源文件 0 整读（4 例外）· `check-md-links` 0 · 脱敏 0 违规 ·
+schema `--check` drift 0 · doc `--check` drift 0。
+
+**已落地**：bump `58f39e3d chore(release): bump 0.1.140`（仅 `package.json`）→ annotated tag `v0.1.140`（对象
+`a6e26422` → `58f39e3d`）→ Release **Latest** `0.1.140 — 刷新 PUT 风暴根治 + 适配 codex-cli 0.177.4`
+（`publishedAt 2026-12-16T12:13:02Z`，`gh release list` 回读 Latest）；main + tag 直连推送成功。
+
+**线上部署（2026-12-16 20:13:36 CST）**：本地 `tar` 包 `tmp/deploy-0.1.140.tar.gz`（1.6 MB，sha256 `bcfb7a3f…`）→
+scp 至服务器并复算一致 → 在**真实目录**（`readlink -f` 解析 pnpm 符号链接）先备份旧产物
+`/root/backup-codexapp-0.1.139.tar.gz`（有效备份，吸取 round-192 符号链接教训）→ 解包替换 `dist` / `dist-cli` /
+`package.json` → `chown -R root:root` + `chmod +x dist-cli/index.js` → `systemctl restart codexapp`。
+核验：`active (running)`、`NRestarts=0`、`ExecMainStartTimestamp 20:13:36 CST`、横幅 `Version: 0.1.140`、
+`package.json` 0.1.140、`index-BTQE_OYw.js`（`0.1.140`×2、`audioAttachmentIds`×6）、`BUILD_ID 13df45c698`、
+`dist-cli/index.js` 含 `withTurnDurationsLock` / `persistThreadTurnDurations`×4、FATAL/heap limit/core-dump 计数 0、
+`GET /` 200、`GET /sw.js` 200、`GET /codex-api/server-requests/pending` 200、RSS ≈ 394.6 MB；40G 盘 90% 已用
+（部署前后一致）。
+
+**npm 上架待维护者**：`npm whoami --registry=https://registry.npmjs.org/` ⇒ `E401`（与 round-186 / round-192
+同一堵墙），`npm view codex-mobile-re version` = `0.1.139`。维护者执行 `npm publish --registry=https://registry.npmjs.org/`；
+注意 `prepublishOnly` 会重跑 `pnpm run build`（bump 已先做，内嵌版本串不会错位；但 `BUILD_ID` 可能变化），发布后可选按
+round-192 §六 用 npm 包产物重部署对齐。
+
+**诚实边界**：线上已部署 0.1.140；round-193 的线上闭环复测未做（刷新后服务端 `thread-turn-durations` 应补齐约 1377 条，
+再次刷新 PUT 应为 0）；npm 未上架（`latest` 仍 0.1.139）；pnpm 目录名仍滞后（`codex-mobile-re@0.1.138`，内容 0.1.140）；
+回滚源为服务器 `/root/backup-codexapp-0.1.139.tar.gz` 与 npm 0.1.139 tarball；未做浏览器级端到端复跑。
+详见 [round-195](../rounds/round-195-v0.1.140-release.md)。
