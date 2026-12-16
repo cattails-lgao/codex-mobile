@@ -1000,10 +1000,14 @@ const gatewaySrc140 = fs.readFileSync('src/api/gateway/threads.ts', 'utf8')
 const typeFields140 = /clientId\?: string \| null/.test(typesSrc140) && /isAgentNote\?: boolean/.test(typesSrc140)
 const carriesClientId140 = /clientId: typeof item\.clientId === 'string' && item\.clientId\.length > 0 \? item\.clientId : null/.test(v2Src140)
 const prefixRule140 = /const AGENT_NOTE_TEXT_PREFIXES = \['<subagent_notification>', '<environment_context>'\]/.test(v2Src140)
-// 判据：非首条 + clientId 为 null（顺序有意义——首条豁免必须在 null 判定之前）。
-const nullClientRule140 = /if \(indexAmongUserMessages <= 0\) return false\s*\r?\n\s*return \(message\.clientId \?\? null\) === null/.test(v2Src140)
+// 判据：clientId 非空 → 真人放行；否则「轮内非首条 || 派生轮」即注记
+// （round-190 起把「派生轮」并入判据：空闲线程收到 send_input 时 app-server 另起新 turn，
+// 注入文本成为该轮首条 userMessage，原「首条豁免」会把它放行；真人消息都带 clientId）。
+const nullClientRule140 = /if \(\(message\.clientId \?\? null\) !== null\) return false\s*\r?\n\s*return indexAmongUserMessages > 0 \|\| isDerivedTurn/.test(v2Src140)
+const derivedTurnRule140 = /const rootTurnId = typeof turn\?\.rootTurnId === 'string' \? turn\.rootTurnId\.trim\(\) : ''/.test(v2Src140)
+  && /const isDerivedTurn = turnId !== undefined && rootTurnId\.length > 0 && rootTurnId !== turnId/.test(v2Src140)
 const perTurnOrdinal140 = /let userMessageOrdinal = 0/.test(v2Src140)
-  && /isInjectedUserMessage\(message, userMessageOrdinal\)/.test(v2Src140)
+  && /isInjectedUserMessage\(message, userMessageOrdinal, isDerivedTurn\)/.test(v2Src140)
   && /message\.isUnhandled === true\) continue/.test(v2Src140)
 const kindWired140 = /\| 'agent-note'/.test(groupingSrc140)
   && /if \(message\.isAgentNote === true\) return 'agent-note'/.test(groupingSrc140)
@@ -1020,13 +1024,14 @@ const sendsClientUserMessageId140 = /function createClientUserMessageId\(\): str
   && submitIdSites140 === 2
 check(
   '代理投递写入的 userMessage 渲染为注记，用户气泡只留给真人（round-140）',
-  typeFields140 && carriesClientId140 && prefixRule140 && nullClientRule140 && perTurnOrdinal140
+  typeFields140 && carriesClientId140 && prefixRule140 && nullClientRule140 && derivedTurnRule140 && perTurnOrdinal140
     && kindWired140 && noNewGroup140 && turnBoundary140 && rendersNote140 && sendsClientUserMessageId140,
   [
     `判据字段=${typeFields140 ? 'yes' : 'NO'}`,
     `带出 clientId=${carriesClientId140 ? 'yes' : 'NO'}`,
     `包裹前缀规则=${prefixRule140 ? 'yes' : 'NO'}`,
     `非首条+null 判据=${nullClientRule140 ? 'yes' : 'NO'}`,
+    `派生轮判据=${derivedTurnRule140 ? 'yes' : 'NO'}`,
     `逐轮计数=${perTurnOrdinal140 ? 'yes' : 'NO'}`,
     `agent-note kind=${kindWired140 ? 'yes' : 'NO'}`,
     `不开新组=${noNewGroup140 ? 'yes' : 'NO'}`,
