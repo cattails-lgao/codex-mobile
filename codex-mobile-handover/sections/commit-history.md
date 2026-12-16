@@ -1663,3 +1663,42 @@ round-186 的列表对账只在列表刷新时跑（守卫 `inProgressStartedAtB
 `PUT /codex-api/thread-turn-durations`（`15:11` 分内 1377 次，当天 `08:47` 689 / `09:33` 725 / `13:17` 1019）
 已入台账 #22；未做浏览器级复跑；线上未部署（仍 0.1.137）。
 详见 [round-191](../rounds/round-191-turn-completed-stale-inprogress-snapshot.md)。
+
+---
+
+## v0.1.139 发布 · round-189/190/191 三轮合并（2026-12-16；tag / Release / 线上部署 已闭环，npm 待维护者）
+
+**关键更正**：核对发版时发现 **0.1.138 实际已发过**（tag `v0.1.138` → `d1df78a9`；Release `0.1.138`
+`2026-10-29T01:54:01Z`；npm `0.1.138` `2026-10-29T02:04:38Z` 上架，shasum `e8915c7ad60a196e149e51dbb6a014ead3841cf6`，
+54 文件 / unpacked 5,236,534 B；服务器 2026-11-13 09:48 已部署 0.1.138 构建）—— 交接里「0.1.138 已 bump 未发版 /
+线上 0.1.137」的记录已过时。本次取 **0.1.139**，范围 `v0.1.138..HEAD`。
+
+**范围（代码 4 提交，`src/server/**` 无改动 ⇒ 共享桥 v7 不变）**：`814cab6e`（r189 空白 agentMessage 过滤）、
+`6a0ef8f4`（r190 派生轮首条注入判代理注记）、`8f8d801f`（r191 陈旧 thread/read 快照不重新点亮 Thinking）、
+`6171e50e`（UI 契约脚本同步 r190 判据断言 + 派生轮判据，60/61 → 61/61）。
+
+**闸门（2026-12-16 16:13–16:16 本机）**：`vue-tsc` 0 · 单测 **1123/1123（102 文件）** · `vite build` + `tsup` 0 ·
+UI 契约 **61/61** · session-log-memory 0 处整读（4 例外）。产物：`dist/assets/index-CRkgmRAO.js` 含 `rootTurnId`、
+`turnSummaryByThreadId`、`reconcileInProgressFromThreadGroups`；`dist/sw.js` `BUILD_ID='8870c7c6df'`。
+
+**已落地**：bump `935f98d3` → annotated tag `v0.1.139`（对象 `be21f36c`）→ Release Latest
+`2026-12-16T08:18:47Z`（北京 16:18:47）；main + tag 直连推送成功（`origin/main` = `935f98d3`）。
+
+**npm 未上架**：`npm whoami --registry=https://registry.npmjs.org/` = `E401`，`~/.npmrc` token 单点打 `/-/whoami`
+= `HTTP 401 {}`，pnpm `auth.ini` 无 `npmAuthToken`，环境变量未设 ⇒ 同 round-186 §8.3 的凭据墙。未试 `publish`
+（避免 `E409`/孤儿暂存）。**维护者执行**：`npm login --registry=https://registry.npmjs.org/` 后
+`npm publish --registry=https://registry.npmjs.org/`（在仓库根；`~/.npmrc` registry 是 npmmirror，必须显式 `--registry`）。
+
+**线上部署（2026-12-16 16:19:31 CST）**：打包 `dist dist-cli package.json`（sha256 `bb3c024d…`，传后核对一致）→
+服务器解压替换 + `chmod +x` → `systemctl restart codexapp`。核验：启动横幅/`package.json` **0.1.139**；
+`index-CRkgmRAO.js` 与本地同名；`BUILD_ID 8870c7c6df` 一致；标记串 `turnSummaryByThreadId`/`rootTurnId`/
+`reconcileInProgressFromThreadGroups` 各 2 处；`active (running)`、`NRestarts=0`、重启后日志仅启动横幅无 FATAL；
+本机 `GET /` 200、`/codex-api/server-requests/pending` 200；RSS ≈ 701MB 持平；公网 401 = nginx `auth_basic`（正常）。
+
+**⚠️ 部署踩坑双向记录**：① 包目录是 **pnpm 符号链接** → 备份 `tar -C … codex-mobile-re` 只打到 150 字节链接本身
+（**不能当回滚源**；回滚用 npm `0.1.138` tarball），替换沿链接写入目标目录功能正常，但链接/.pnpm 目录名仍叫
+`codex-mobile-re@0.1.138`；② `cp -a` 带入本机 uid → 已 `chown -R root:root`。
+
+**诚实边界**：npm `latest` 仍 0.1.138（线上是手动替换的 0.1.139 构建，与 npm 上架不等价，重装包会回退到 0.1.138）；
+备份包无效；未做浏览器端到端复跑；台账 #22（每次刷新千余次 PUT）未修。
+详见 [round-192](../rounds/round-192-v0.1.139-release.md)。
