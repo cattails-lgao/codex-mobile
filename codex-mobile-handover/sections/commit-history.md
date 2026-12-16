@@ -1743,3 +1743,30 @@ UI 契约 61/61；`check-session-log-memory` 0 整读；`check-md-links` 0；`re
 再次刷新 PUT = 0」；首次补齐仍是一次约数十 KB 的批量 PUT；其它路由共写同一 state 文件未纳入本锁；
 未做浏览器级复跑/线上压测。台账 #22 已改判「已修 · 待发版部署复测」。
 详见 [round-193](../rounds/round-193-turn-duration-put-storm.md)。
+
+---
+
+## round-194（2026-12-16）：适配 codex-cli 0.177.4（schema 快照重生成 + 编译面修复 + audio `{ fileId }` 可见占位）
+
+**触发**：用户口径「还有一个问题，我们适配 codex-cli 最新版吗？本地是最新版的」。
+
+**评估**：`probe-codex-installations.cjs` → 本地 PATH 的 pnpm shim = **codex-cli 0.177.4**（`CODEXUI_CODEX_COMMAND`/`CODEX_HOME` 未设）；仓库快照仍是 **0.162.1**（round-157）⇒ **未适配**。
+`regen-app-server-schemas --check` → drift **351**：json 生成 495 / 仓库 447（+50 / −2 / ~96），ts 生成 998 / 仓库 888（+112 / −2 / ~89）。
+0.177.4 真机 170 方法普查：`OK 62 / IMPLEMENTED 86 / UNDETERMINED 13 / SKIPPED 5 / NOT_IMPLEMENTED 4`，与 round-159 的 0.162.1 基线逐档一致；
+`ClientRequest` 170→194、`ServerNotification` 84→88（无移除）；`serverOnly 24` / `snapshotOnly 0`。
+
+**编译面两处真破坏**：① `ThreadReadResponse` 新增必填 `readState: ThreadReadState | null`，而 `thread/resume` 响应不含它却被同一批归一化函数复用（`threads.ts` 6 处 + `normalizers/v2.ts` 3 处 TS 报错）；
+② `UserInput.audio` 从 `{ url }` 变成 `{ url } | { fileId }`（与 image 对称），旧代码只认 `url` ⇒ 带 `fileId` 的语音落进 `rawBlocks` 静默消失，TS 另报 3 处。
+其余为新增必填字段（`Turn.clientTurnId`、`Thread.attachedToThreadId`、`Thread.daybreakProgramPropagationEnrolled`、`agentMessage.moderation`、`mcpToolCall.environmentId`；生产代码零读取，只改夹具）与增量/描述变化。
+
+**改动**：
+- `regen-app-server-schemas --apply` 重生成并镜像快照（写入 1493 / 删除 4）；`regen-app-server-doc --apply`（文档 1813→1998 行）+ 顶部版本号 `0.162.1`→`0.177.4`；两个 `--check` 均 drift 0。
+- `src/api/normalizers/v2.ts` 新增 `ThreadPayload = { thread: Thread }`，6 个归一化函数入参由 `ThreadReadResponse` 收窄为 `ThreadPayload`；`threads.ts` 两个 helper 入参改 `Pick<ThreadReadResponse, 'thread'>`。
+- audio `{ fileId }` 可见面：`UiMessage.audioAttachmentIds` + 归一化收集 + `hasMessageBodyContent` 计入 + `ThreadConversation.vue` 🎵 占位 chip + i18n「音频附件（无法预览）」。
+- `check-ui-contract.cjs`：audio 分支断言随改形更新 + 新增 round-194 断言（61→**62** 条）。
+- 夹具/单测：`v2.test.ts`（+audio fileId 例、全变体列表补 `audio fileId`）、`messageContent.test.ts`、`useUiLanguage.test.ts`，以及三处夹具补新必填字段。
+
+**验证**：`vue-tsc --noEmit` 0（改前 34 条）；全量 **1128/1128 / 103 文件**（+3 例）；`vite build` + `tsup` 0；UI 契约 62/62；session-log-memory 0 整读；md-links 0；脱敏 0 违规；schema/doc `--check` drift 0；0.177.4 真机 170 方法普查。
+
+**诚实边界**：编译期类型现在描述 0.177.4 而线上可能仍是 0.162.x（新增必填字段旧服务端不发送，但生产代码零读取，仅经防御式归一化）；0.177.4 新增的 24 个方法和 4 个通知未接入 UI（纯增量，不接不影响既有功能）；`thread/items/list` 在 0.177.4 仍 NOT_IMPLEMENTED；`startRealtimeSession` 的 `voice?` 死参数未清（UI 从未传）；未做浏览器级端到端复跑；线上未部署，随下次发版生效。
+详见 [round-194](../rounds/round-194-codex-cli-0-177-4-adaptation.md)。
