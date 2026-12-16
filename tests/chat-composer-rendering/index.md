@@ -85,3 +85,4 @@ Return to the [manual test index](../../tests.md).
 | [Round 191: a finished turn stays idle even if a stale thread/read still reports inProgress](round-191-stale-inprogress-after-turn-completed.md) |
 | [Round 172: prepend scroll anchoring keeps the viewport stable](round-172-prepend-scroll-anchoring.md) |
 | [Round 173: per-thread scroll state persists across sessions](round-173-thread-scroll-state-persistence.md) |
+| [Round 193: turn-duration mirror syncs in one batch PUT instead of a refresh-time PUT storm](round-193-turn-duration-sync-no-put-storm.md) |

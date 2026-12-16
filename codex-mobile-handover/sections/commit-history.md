@@ -1710,3 +1710,36 @@ npm 发布时 `prepublishOnly` 在 16:41 重建产物（`index-BwtXCecI.js` / `B
 **诚实边界**：线上目录名滞后（`@0.1.138`，内容 0.1.139）；首发备份包无效；未做浏览器端到端复跑；
 台账 #22（每次刷新千余次 PUT）未修。
 详见 [round-192](../rounds/round-192-v0.1.139-release.md)。
+
+---
+
+## round-193（2026-12-16）：#22 轮耗时镜像 PUT 风暴根治（批量提交 + 桥层写串行化）
+
+**问题**：线上每次刷新页面触发数百到上千次单条 `PUT /codex-api/thread-turn-durations`（`15:11` 分内 **1377 次**，
+当天 `08:47` 689 / `09:33` 725 / `13:17` 1019，逐次递增）。
+
+**取证**：SSH 线上读 `CODEX_HOME/.codex-global-state.json`：仅 **247 B**、`thread-turn-durations` 只剩 **3 条**
+（线程 `01a249d5…` 2 条 + `01a271e5…` 1 条），`mtime` 正是 `15:11`（刷新分钟）⇒ 服务端存档被并发写覆盖清空。
+
+**根因**：`loadThreadTurnDurationsIfNeeded` 把本地 localStorage（约 1377 条）与服务端存档（3 条）的差额经
+`savePersistedTurnDurationMap` 逐条 `void persistThreadTurnDuration(...)` 并发发出；桥层 `mergeThreadTurnDuration`
+每个 PUT 都是「读整份 `.codex-global-state.json` → 改一条 → 写回整份」、无串行化 ⇒ 并发丢更新，最终只剩最后
+落盘的一两条 ⇒ 存档永远追不上本地 ⇒ 下次刷新再全量重发（自维持风暴）。round-77 增量镜像只挡「服务端已有条目
+被原样回写」，挡不住服务端丢数据后的差额补写。
+
+**改动**（`3bfc4319`）：桥层 `src/server/bridge/threadPreferencesRoutes.ts` 新增 `withTurnDurationsLock`（模块级
+promise 链）串行化轮耗时读改写（`GET` 也排队），`PUT /codex-api/thread-turn-durations` 新增 `{ entries }` 批量
+合并入口（一次读盘一次写盘，保留旧单条 `{threadId,turnId,durationMs}` 并同样走锁、共享 `applyTurnDurationToStore`）；
+前端 `src/api/gateway/misc.ts` 以 `persistThreadTurnDurations(entries)` 替换单条函数，
+`src/composables/useDesktopStatePersistence.ts` 把差额收进 `pending` 后只发一次批量 PUT。
+新增 `threadPreferencesTurnDurations.test.ts` 2 例（真实临时 `CODEX_HOME`：批量 PUT 全落盘 / 40 并发单条 + 批量 PUT
+零丢失），更新持久化单测 3 例（差额合并为单次批量调用）。
+
+**验证**：`vue-tsc --noEmit` 0；全量 **1125/1125 / 103 文件**（基线 1123/102，+2 例 +1 文件）；`vite build` + `tsup` 0；
+UI 契约 61/61；`check-session-log-memory` 0 整读；`check-md-links` 0；`regen-app-server-doc --check` drift 0；
+`check-handover-desensitization` 0 违规。
+
+**诚实边界**：**线上未部署（仍 0.1.139）**，随下次发版生效；部署后复测口径为「首次刷新后服务端存档补齐，
+再次刷新 PUT = 0」；首次补齐仍是一次约数十 KB 的批量 PUT；其它路由共写同一 state 文件未纳入本锁；
+未做浏览器级复跑/线上压测。台账 #22 已改判「已修 · 待发版部署复测」。
+详见 [round-193](../rounds/round-193-turn-duration-put-storm.md)。
