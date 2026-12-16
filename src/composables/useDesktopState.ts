@@ -467,6 +467,7 @@ export function useDesktopState() {
     resumedThreadById,
     turnIndexByTurnIdByThreadId,
     turnErrorByThreadId,
+    turnSummaryByThreadId,
     activeTurnIdByThreadId,
     markThreadAsRead,
     markThreadMessagesPersisted,

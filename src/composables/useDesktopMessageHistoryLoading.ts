@@ -18,10 +18,34 @@ import {
   pruneThreadStateMap,
   removeRedundantLiveAgentMessages,
   type TurnErrorState,
+  type TurnSummaryState,
 } from './useDesktopStateUtils'
 import { readThreadMessageSnapshot, saveThreadMessageSnapshot } from './useDesktopStatePersistence'
 
 const RECENT_THREAD_MESSAGE_LOAD_REUSE_MS = 2000
+
+// round-191：快照里最后一条轮次的 turnId。优先取轮次索引里 index 最大的（有界快照
+// 的轮次顺序以它为准）；索引缺失时退回末条消息的 turnId；都取不到返回空串（无法判断）。
+export function latestSnapshotTurnId(
+  turnIndexByTurnId: Record<string, number>,
+  messages: UiMessage[],
+): string {
+  let latestId = ''
+  let latestIndex = Number.NEGATIVE_INFINITY
+  for (const [turnId, index] of Object.entries(turnIndexByTurnId)) {
+    if (typeof index !== 'number' || !Number.isFinite(index)) continue
+    if (index >= latestIndex) {
+      latestIndex = index
+      latestId = turnId
+    }
+  }
+  if (latestId) return latestId
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const turnId = messages[i]?.turnId
+    if (typeof turnId === 'string' && turnId.trim()) return turnId.trim()
+  }
+  return ''
+}
 
 export interface MessageHistoryLoadingDeps {
   selectedThreadId: Ref<string>
@@ -33,6 +57,9 @@ export interface MessageHistoryLoadingDeps {
   resumedThreadById: Ref<Record<string, boolean>>
   turnIndexByTurnIdByThreadId: Ref<Record<string, Record<string, number>>>
   turnErrorByThreadId: Ref<Record<string, TurnErrorState>>
+  // round-191：刚由 turn/completed 收口的轮次（轮摘要只在收口时写入、新轮开始时清空），
+  // 用于识别「那一轮已经结束，但随后的 thread/read 快照仍说 inProgress」的陈旧响应。
+  turnSummaryByThreadId: Ref<Record<string, TurnSummaryState>>
   activeTurnIdByThreadId: Ref<Record<string, string>>
 
   markThreadAsRead: (threadId: string) => void
@@ -226,7 +253,27 @@ export function createDesktopMessageHistoryLoading(deps: MessageHistoryLoadingDe
         }
       }
 
-      const { messages: nextMessages, inProgress, activeTurnId, turnIndexByTurnId } = detail
+      const {
+        messages: nextMessages,
+        inProgress: reportedInProgress,
+        activeTurnId: reportedActiveTurnId,
+        turnIndexByTurnId,
+      } = detail
+      // round-191：线上现场（15:04:11 收到 turn/completed 并收口 → 15:04:15/15:04:22
+      // 两次 thread/read 又把线程点回 Thinking，直到刷新才恢复）。turn/completed 已
+      // 确认结束的轮次（轮摘要 turnId）之后，thread/read 快照仍报 inProgress=true 且
+      // 快照里没有任何「进行中的轮次」（activeTurnId 为空、或仍是刚结束的那一轮）⇒
+      // 视为服务端状态陈旧，不得把已收口的线程重新点亮。新轮开始时轮摘要被清空
+      // （turn/started / 发送），判据自然失效，不会挡住真正在跑的新轮。
+      const completedTurnId = deps.turnSummaryByThreadId.value[threadId]?.turnId ?? ''
+      const snapshotTailTurnId = latestSnapshotTurnId(turnIndexByTurnId, nextMessages)
+      const staleInProgressAfterCompletedTurn =
+        reportedInProgress === true &&
+        completedTurnId.length > 0 &&
+        (reportedActiveTurnId === '' || reportedActiveTurnId === completedTurnId) &&
+        (snapshotTailTurnId === '' || snapshotTailTurnId === completedTurnId)
+      const inProgress = reportedInProgress === true && !staleInProgressAfterCompletedTurn
+      const activeTurnId = inProgress ? reportedActiveTurnId : ''
       // round-132：非 silent 刷新（前台恢复 / 账号刷新 / selectThread）遇到服务端答
       // 「0 条」时，下面这行 preserveMissing 为假 → mergeMessages 直接把本地历史整体
       // 替换成空数组（它只在 preserveMissing 为真时保留缺失项）。而桥层有三条会把

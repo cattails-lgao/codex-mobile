@@ -55,6 +55,7 @@ function makeDeps() {
     resumedThreadById: ref<Record<string, boolean>>({}),
     turnIndexByTurnIdByThreadId: ref<Record<string, Record<string, number>>>({}),
     turnErrorByThreadId: ref<Record<string, unknown>>({}),
+    turnSummaryByThreadId: ref<Record<string, unknown>>({}),
     activeTurnIdByThreadId: ref<Record<string, string>>({}),
     markThreadAsRead: noop,
     markThreadMessagesPersisted: noop,
