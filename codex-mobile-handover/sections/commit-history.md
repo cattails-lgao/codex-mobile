@@ -1684,21 +1684,29 @@ UI 契约 **61/61** · session-log-memory 0 处整读（4 例外）。产物：`
 **已落地**：bump `935f98d3` → annotated tag `v0.1.139`（对象 `be21f36c`）→ Release Latest
 `2026-12-16T08:18:47Z`（北京 16:18:47）；main + tag 直连推送成功（`origin/main` = `935f98d3`）。
 
-**npm 未上架**：`npm whoami --registry=https://registry.npmjs.org/` = `E401`，`~/.npmrc` token 单点打 `/-/whoami`
-= `HTTP 401 {}`，pnpm `auth.ini` 无 `npmAuthToken`，环境变量未设 ⇒ 同 round-186 §8.3 的凭据墙。未试 `publish`
-（避免 `E409`/孤儿暂存）。**维护者执行**：`npm login --registry=https://registry.npmjs.org/` 后
-`npm publish --registry=https://registry.npmjs.org/`（在仓库根；`~/.npmrc` registry 是 npmmirror，必须显式 `--registry`）。
+**npm 上架（维护者执行，`2026-12-16T08:46:54.097Z` ＝北京 16:46:54）**：本机凭据 401 未代发
+（`npm whoami --registry=https://registry.npmjs.org/` = `E401`，`~/.npmrc` token 单点打 `/-/whoami` = `HTTP 401 {}`，
+pnpm `auth.ini` 无 `npmAuthToken`，环境变量未设）；维护者自行 `npm publish --registry=https://registry.npmjs.org/`
+成功。三项核对：`dist-tags.latest` = **`0.1.139`**；版本端点 `/codex-mobile-re/0.1.139` 200；tarball 1,679,247 B
+复算 sha1 **`524a88a6e25bcff6081a77c8eac3213187a0aa0f`** 与 `dist.shasum` 逐位一致、sha512 与 `dist.integrity` 一致；
+54 文件 / unpacked 5,237,157 B。内容级：解包 54 文件与本地产物比 sha1 → **53 个相同**，唯一差异是 `package.json`
+被 npm 发布期重写（去掉 `packageManager`/`prepublishOnly`，属正常）；包内 `index-BwtXCecI.js` 内嵌 `0.1.139`×2、
+含三标记串；`BUILD_ID = 0f1209116d`。（本轮 16:43–16:46:42 多次复查均 404，最后一次比发布时刻早 12 秒。）
 
-**线上部署（2026-12-16 16:19:31 CST）**：打包 `dist dist-cli package.json`（sha256 `bb3c024d…`，传后核对一致）→
-服务器解压替换 + `chmod +x` → `systemctl restart codexapp`。核验：启动横幅/`package.json` **0.1.139**；
-`index-CRkgmRAO.js` 与本地同名；`BUILD_ID 8870c7c6df` 一致；标记串 `turnSummaryByThreadId`/`rootTurnId`/
-`reconcileInProgressFromThreadGroups` 各 2 处；`active (running)`、`NRestarts=0`、重启后日志仅启动横幅无 FATAL；
-本机 `GET /` 200、`/codex-api/server-requests/pending` 200；RSS ≈ 701MB 持平；公网 401 = nginx `auth_basic`（正常）。
+**线上部署（首发 16:19:31 CST → 重部署 16:51:43 CST）**：首发用 16:16 构建（sha256 `bb3c024d…`）替换
+`dist`/`dist-cli`/`package.json` 后重启，横幅/`package.json` 0.1.139、`active`、`NRestarts=0`、端点 200；但
+**该构建打在 bump 之前** ⇒ 前端 bundle 内嵌版本串仍是 `0.1.138`（`index-CRkgmRAO.js`，`BUILD_ID 8870c7c6df`）。
+npm 发布时 `prepublishOnly` 在 16:41 重建产物（`index-BwtXCecI.js` / `BUILD_ID 0f1209116d` / 内嵌 0.1.139）；
+核 npm 包内容时发现不一致，遂用 **npm 0.1.139 tarball 解包出的 `dist`/`dist-cli`/`package.json`**
+（sha256 `3be464dd…`）重部署（16:51:43 CST）：启动横幅 0.1.139、`index-BwtXCecI.js` / `BUILD_ID 0f1209116d`、
+标记串各 2 处、`active`/`NRestarts=0`/0 FATAL、本机 `GET /` 200、`sw.js` BUILD_ID 一致、RSS ≈ 583MB；
+关键 5 文件（`index-BwtXCecI.js`/`sw.js`/`index.html`/`dist-cli/index.js`/`package.json`）sha1 与 npm 包 **5/5 相同**。
 
 **⚠️ 部署踩坑双向记录**：① 包目录是 **pnpm 符号链接** → 备份 `tar -C … codex-mobile-re` 只打到 150 字节链接本身
-（**不能当回滚源**；回滚用 npm `0.1.138` tarball），替换沿链接写入目标目录功能正常，但链接/.pnpm 目录名仍叫
-`codex-mobile-re@0.1.138`；② `cp -a` 带入本机 uid → 已 `chown -R root:root`。
+（**不能当回滚源**；回滚用 npm `0.1.138` tarball，shasum `e8915c7a…`），替换沿链接写入目标目录功能正常，但
+链接/.pnpm 目录名仍叫 `codex-mobile-re@0.1.138`；② `cp -a` 带入本机 uid → 已 `chown -R root:root`；
+③ **发版顺序必须「先 bump 再构建再部署」**，否则 bundle 内嵌旧版本串（本轮已由重部署修正）。
 
-**诚实边界**：npm `latest` 仍 0.1.138（线上是手动替换的 0.1.139 构建，与 npm 上架不等价，重装包会回退到 0.1.138）；
-备份包无效；未做浏览器端到端复跑；台账 #22（每次刷新千余次 PUT）未修。
+**诚实边界**：线上目录名滞后（`@0.1.138`，内容 0.1.139）；首发备份包无效；未做浏览器端到端复跑；
+台账 #22（每次刷新千余次 PUT）未修。
 详见 [round-192](../rounds/round-192-v0.1.139-release.md)。
