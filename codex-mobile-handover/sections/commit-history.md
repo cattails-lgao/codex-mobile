@@ -1602,3 +1602,29 @@ agentMessage **44 条空白**。渲染成空气泡的机制：`toUiMessages` age
 **诚实边界**：服务端 44 条空白仍在 rollout（其他客户端仍可见）；修复前保存的快照重开先画一次（不过归一化，
 RPC merge 后收敛）；live 流式中间态不拦；线上未部署（仍是 0.1.137），随 0.1.138 发版生效。
 详见 [round-189](../rounds/round-189-blank-agentmessage-filter.md)。
+
+---
+
+## round-190（2026-12-16）：空闲线程 `send_input` 派生轮首条注入判为代理注记
+
+**问题**：线上线程 `01a249d5-cb25-7b92-931c-b58695b640da` 的一条子代理 QC 报告通知
+（「CP6 Tier1 正式 QC 报告已写并回读……请 MAIN 按授权登记当前阶段 FAIL 及报告。」）被渲染成
+右侧用户气泡，用户明确「不是我发的」。
+
+**取证**：父线程 `rollout` 该条为 `response_item` `role:"user"`、`clientId: null`、turn
+`01a27d74-…`（`turn_attribution.root_turn_id = 01a27d41-…` ≠ 自身 id）；源线程为子代理
+`01a27d5b-…` 的 `multi_agent_v1.send_input`（`receiver_thread_ids:[父线程]`，`submission_id` 即该 turn）。
+`send_input` 到达时父线程 **idle** ⇒ app-server 另起新 turn，注入文本成为该轮**首条** `userMessage`，
+被 round-140 判据 1 的「轮内首条永不判注入」豁免放行。
+
+**改动**（`6a0ef8f4`，2 文件 +56/−8）：`normalizeThreadTurnsRaw` 读取 `turn.rootTurnId`；`isInjectedUserMessage`
+新增「`clientId == null && 派生轮（rootTurnId 非空且 ≠ 本 turn id）`」判据（原三条逻辑等价保留）；
+`v2.agentNote.test.ts` 补 3 例。
+
+**验证**：`vue-tsc --noEmit` 0 · 单测 **1119/1119 / 101 文件**（基线 1116/101）· 线上真实响应
+`thread/turns/list {limit:15}` 回归：15 条 userMessage 中 `isAgentNote` 恰好 2 条（`01a27d74`/`01a27d71`），
+其余 13 条真人消息 `clientId` 均为非空 UUID。
+
+**诚实边界**：只修客户端渲染（服务端物化未动，其他客户端仍显示为用户消息）；旧数据无 `rootTurnId` 时
+保持首条豁免；修复前保存的快照重开瞬间可能先画一次右侧气泡；线上未部署（仍 0.1.137）。
+详见 [round-190](../rounds/round-190-idle-sendinput-derived-turn-agent-note.md)。
