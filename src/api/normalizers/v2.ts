@@ -817,7 +817,7 @@ export function normalizeThreadGroupsV2(payload: ThreadListResponse): UiProjectG
 const AGENT_NOTE_TEXT_PREFIXES = ['<subagent_notification>', '<environment_context>']
 
 /**
- * round-140：判定某条 user 消息是否**不是用户本人发出的**。三条判据任一成立即算，
+ * round-140（round-190 补第 4 条）：判定某条 user 消息是否**不是用户本人发出的**。四条判据任一成立即算，
  * 全部经 0.161.0 实测 + 线上库/rollout 取证：
  *
  * 1. `轮内非首条 && clientId == null` —— codex 的多代理通信
@@ -828,14 +828,22 @@ const AGENT_NOTE_TEXT_PREFIXES = ['<subagent_notification>', '<environment_conte
  *    —— `turn/steer` 也会造成，实测它同样把 clientUserMessageId 回写成 clientId。
  * 2. 正文以 `<subagent_notification>` 开头 —— 子代理回报。
  * 3. 正文以 `<environment_context>` 开头 —— 环境注入。
- *
- * 轮内首条**永不**判为注入：即使老数据 / 别的客户端没写 clientId，首条就是用户提问。
+ * 4. `轮内首条 && clientId == null && 派生轮（rootTurnId ≠ 本 turn id）` —— round-190：
+ *    父线程**空闲**时 `send_input` 会另起一个新 turn（不并入运行中的 turn），注入消息成为
+ *    该轮**首条** userMessage，判据 1 的首条豁免漏放、被画成右侧用户气泡（线上线程
+ *    `01a249d5-…` 实测：注入轮 `rootTurnId` 指向派生链首轮 ≠ 自身 id，其余真人轮全部
+ *    `rootTurnId == 自身 id` 且 clientId 非空）。真人消息仍带 clientId，故前置 `clientId == null`
+ *    不会误伤；旧数据无 `rootTurnId` 时按非派生轮处理（保持原豁免）。
  */
-function isInjectedUserMessage(message: UiMessage, indexAmongUserMessages: number): boolean {
+function isInjectedUserMessage(
+  message: UiMessage,
+  indexAmongUserMessages: number,
+  isDerivedTurn = false,
+): boolean {
   const text = message.text.trimStart()
   if (AGENT_NOTE_TEXT_PREFIXES.some((prefix) => text.startsWith(prefix))) return true
-  if (indexAmongUserMessages <= 0) return false
-  return (message.clientId ?? null) === null
+  if ((message.clientId ?? null) !== null) return false
+  return indexAmongUserMessages > 0 || isDerivedTurn
 }
 
 export function normalizeThreadMessagesV2(payload: ThreadReadResponse, baseTurnIndex = 0): UiMessage[] {
@@ -852,6 +860,10 @@ function normalizeThreadTurnsRaw(payload: ThreadReadResponse, baseTurnIndex = 0)
     const turn = turns[turnOffset]
     const rawTurnId = typeof turn?.id === 'string' ? turn.id.trim() : ''
     const turnId = rawTurnId.length > 0 ? rawTurnId : undefined
+    // round-190：rootTurnId 指向该轮工作链的第一轮；≠ 本 turn id 即派生轮
+    // （空闲线程收到 send_input 时另起的新 turn 带原轮 rootTurnId）。
+    const rootTurnId = typeof turn?.rootTurnId === 'string' ? turn.rootTurnId.trim() : ''
+    const isDerivedTurn = turnId !== undefined && rootTurnId.length > 0 && rootTurnId !== turnId
     const items = Array.isArray(turn.items) ? turn.items : []
     // round-106：turn.startedAt（0.157 #47114 生命周期时间戳）供消息行展示时点。
     const turnStartedAtIso = toIsoFromTurnTimestamp(
@@ -868,7 +880,7 @@ function normalizeThreadTurnsRaw(payload: ThreadReadResponse, baseTurnIndex = 0)
     let userMessageOrdinal = 0
     for (const message of turnMessages) {
       if (message.role !== 'user' || message.isUnhandled === true) continue
-      if (isInjectedUserMessage(message, userMessageOrdinal)) message.isAgentNote = true
+      if (isInjectedUserMessage(message, userMessageOrdinal, isDerivedTurn)) message.isAgentNote = true
       userMessageOrdinal += 1
     }
     const errorText = readTurnErrorText(turn)

@@ -8,12 +8,15 @@ import { describe, expect, it } from 'vitest'
 import { normalizeThreadMessagesV2 } from './v2'
 import type { ThreadReadResponse } from '../appServerDtos'
 
-function responseWithTurns(turns: Array<{ id: string; items: unknown[] }>): ThreadReadResponse {
+function responseWithTurns(
+  turns: Array<{ id: string; items: unknown[]; rootTurnId?: string | null }>,
+): ThreadReadResponse {
   return {
     thread: {
       id: 'thread-1',
       turns: turns.map((turn) => ({
         id: turn.id,
+        rootTurnId: turn.rootTurnId ?? null,
         status: 'completed',
         itemsView: 'full',
         error: null,
@@ -95,5 +98,38 @@ describe('normalizeThreadMessagesV2 / 代理注记判别', () => {
 
     expect(messages.filter((message) => message.role === 'user').map((message) => message.isAgentNote === true))
       .toEqual([false, false])
+  })
+
+  it('round-190：派生轮（rootTurnId ≠ 自身 id）首条 clientId 为空的 user 消息判为代理注记', () => {
+    const messages = normalizeThreadMessagesV2(responseWithTurns([{
+      id: 'turn-2',
+      rootTurnId: 'turn-1',
+      items: [userMessage('user-1', 'CP6 Tier1 正式 QC 报告已写并回读…', null)],
+    }]))
+
+    expect(messages.filter((message) => message.role === 'user').map((message) => message.isAgentNote === true))
+      .toEqual([true])
+  })
+
+  it('round-190：rootTurnId == 自身 id 的普通轮首条 clientId 为空仍按真人提问放行', () => {
+    const messages = normalizeThreadMessagesV2(responseWithTurns([{
+      id: 'turn-2',
+      rootTurnId: 'turn-2',
+      items: [userMessage('user-1', '继续下一步', null)],
+    }]))
+
+    expect(messages.filter((message) => message.role === 'user').map((message) => message.isAgentNote === true))
+      .toEqual([false])
+  })
+
+  it('round-190：派生轮首条带 clientId 的真人消息不误判为代理注记', () => {
+    const messages = normalizeThreadMessagesV2(responseWithTurns([{
+      id: 'turn-2',
+      rootTurnId: 'turn-1',
+      items: [userMessage('user-1', '继续下一步', 'fd2977a2-e909-47fa-a753-e48a83c7dd88')],
+    }]))
+
+    expect(messages.filter((message) => message.role === 'user').map((message) => message.isAgentNote === true))
+      .toEqual([false])
   })
 })
